@@ -206,6 +206,15 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
 #whc .whc-dims{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}
 #whc .whc-dims label{text-transform:capitalize;font-weight:600;color:#324e5b}#whc .whc-dims input{display:block;width:100%;padding:8px;margin-top:4px;border:1px solid #bfcfd2;border-radius:5px}
 #whc h3 small{font-weight:400;color:#526878}#whc-progress{padding:10px 16px;background:#e0f3ed;color:#124e43;font-weight:600}#whc-progress progress{display:block;width:100%;height:5px;accent-color:#107667;margin-top:4px}
+
+#whc .whc-filter{position:relative;min-width:170px;max-width:340px;color:var(--ink)}
+#whc .whc-filter summary{cursor:pointer;border:1px solid var(--line);border-radius:6px;padding:9px 12px;background:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#whc .whc-filter[open] summary{border-color:#187968;background:#edf7f3}
+#whc .whc-filter-menu{position:absolute;top:100%;left:0;min-width:240px;max-width:360px;max-height:300px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:6px;padding:6px;z-index:30;box-shadow:0 8px 24px #183a3826}
+#whc .whc-filter-menu label{display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:10px 12px;margin:0;border-radius:5px;cursor:pointer;white-space:nowrap;text-align:left;line-height:20px}
+#whc .whc-filter-menu label span{flex:1;min-width:0;white-space:normal;overflow-wrap:normal}
+#whc .whc-filter-menu input[type=checkbox]{appearance:auto;flex:0 0 16px;width:16px;min-width:16px;max-width:16px;height:16px;min-height:16px;margin:0;padding:0;border-radius:3px}
+#whc .whc-filter-menu label:hover{background:#edf7f3}#whc .whc-filter-menu input{accent-color:#187968}
 #whc .whc-rel td{white-space:nowrap}#whc .whc-rel td.item{white-space:normal;min-width:180px}
 #whc .whc-rel .ctl{display:flex;align-items:center;gap:6px}#whc .whc-rel .ctl input[type=number]{width:70px}
 #whc .whc-rel th.grp{background:#e3efee;color:#174f49;text-align:center}
@@ -221,8 +230,8 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
         'use strict';
         const CFG = JSON.parse(document.getElementById('whc-config').textContent);
         const STAGES = [
-            { id: 'release', t: 'Release',       s: 'Approve, choose warehouse, release or PO' },
-            { id: 'dropship', t: 'Drop Ship',    s: 'PO created, not yet delivered' },
+            { id: 'release', t: 'Pending Release',       s: 'Approve, choose warehouse, release or PO' },
+            { id: 'dropship', t: 'Release to Purchasing Orders',    s: 'Lines released to purchasing' },
             { id: 'ready',   t: 'Ready to Pick', s: 'Released, not yet picked' },
             { id: 'picked',  t: 'Picked',        s: 'Fulfillment status Picked' },
             { id: 'packed',  t: 'Packed',        s: 'Boxed and weighed, needs label' },
@@ -230,7 +239,7 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
         ];
         const VISIBLE = STAGES.filter((s) => CFG.canRelease || (s.id !== 'release' && s.id !== 'dropship'));
         const ORDER_TABS = { release: 1, ready: 1, dropship: 1 };
-        const S = { costs: {}, tab: VISIBLE[0].id, board: null, sel: new Set(), q: '', ch: 'all', cm: 'all', st: 'all', od: 'all', relApprove: false, drawer: null, detail: null, pick: {}, rel: {}, pkgs: [], dims: {}, workflow: 'all', busy: false };
+        const S = { costs: {}, tab: VISIBLE[0].id, board: null, sel: new Set(), q: '', ch: ['Manning Brothers', 'DEM1 ecomm'], cm: ['all'], st: ['all'], od: ['all'], relApprove: false, drawer: null, detail: null, pick: {}, rel: {}, pkgs: [], dims: {}, workflow: ['all'], busy: false };
         const root = document.getElementById('whc');
         const $ = (id) => document.getElementById(id);
         const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -253,7 +262,7 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
             const timer = setTimeout(() => controller.abort(), 120000);
             const opt = { method, credentials: 'same-origin', headers: {}, signal: controller.signal };
             if (method === 'POST') {
-                progress(({ release: 'Releasing orders', releaseLines: 'Releasing lines and creating POs', unrelease: 'Returning order to Release', pick: 'Saving picked quantities', pack: 'Saving and checking packages', markPrinted: 'Saving ticket status', shippingCost: 'Requesting and saving shipping cost', label: 'Retrieving shipping labels', labelDownloaded: 'Saving label status', ship: 'Marking shipments shipped' })[action] + '…');
+                progress(({ release: 'Releasing orders', releaseLines: 'Saving warehouse and purchasing releases', unrelease: 'Returning order to Release', pick: 'Saving picked quantities', pack: 'Saving and checking packages', markPrinted: 'Saving ticket status', shippingCost: 'Requesting and saving shipping cost', label: 'Retrieving shipping labels', labelDownloaded: 'Saving label status', ship: 'Marking shipments shipped' })[action] + '…');
                 opt.headers['Content-Type'] = 'application/json';
                 opt.body = JSON.stringify(Object.assign({ action }, body || {}));
             }
@@ -271,6 +280,14 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
         function load(keepDrawer) {
             if (S.busy) progress('Refreshing orders…');
             return api('GET', 'data').then((b) => {
+                // Resolve the account's channel label once; later refreshes retain user selection.
+                if (!S.board) {
+                    const normalized = v => String(v).trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+                    S.ch = ['Manning Brothers', 'DEM1 ecomm'].map(name => {
+                        const matches = (b.channels || []).filter(c => normalized(c) === normalized(name));
+                        return matches.length === 1 ? matches[0] : name;
+                    });
+                }
                 S.board = b; S.costs = {};
                 if (!keepDrawer) closeDrawer();
                 render();
@@ -446,14 +463,20 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
             return '<div class="whc-tw"><table class="whc-t"><thead><tr><th>Box</th><th>Weight</th><th>Dimensions (L × W × H)</th>' + (edit ? '<th></th>' : '') + '</tr></thead><tbody>' + packages.map((p, i) =>
                 '<tr><td>' + (i + 1) + '</td><td>' + esc(p.weight) + ' lb</td><td>' + (axes.every(k => Number((p.dimensions || {})[k]) > 0) ? axes.map(k => esc(p.dimensions[k])).join(' × ') + ' in' : '—') + '</td>' + (edit ? '<td><button type="button" class="whc-btn" data-act="editPkg" data-i="' + i + '">Edit box ' + (i + 1) + '</button> <button type="button" class="whc-btn link" data-act="rmPkg" data-i="' + i + '">Remove</button></td>' : '') + '</tr>').join('') + '</tbody></table></div>';
         }
+        function matchesFilter(values, value) { return values.includes('all') || values.includes(value); }
+        function channelKey(value) {
+            const text = String(value || '').trim();
+            return !text || /^-\s*none\s*-$/i.test(text) || text === '__blank__' ? '__blank__' : text;
+        }
+        function channelRows(stage) {
+            return (S.board[stage] || []).filter(r => matchesFilter(S.ch, channelKey(r.channel)));
+        }
         function rows() {
             const q = S.q.trim().toLowerCase();
-            return (S.board[S.tab] || [])
-                .filter((r) => S.ch === 'all' || r.channel === S.ch)
-                .filter((r) => S.tab !== 'release' || S.cm === 'all' || r.relCommit === S.cm)
-                .filter((r) => S.tab !== 'release' || S.st === 'all' || (S.st === 'pending') === !!r.pending)
-                .filter(r => S.workflow === 'all' || (S.tab === 'packed' ? !!r.labelPrinted : !!r.printed) === (S.workflow === 'yes'))
-                .filter((r) => S.tab !== 'dropship' || S.od === 'all' || (S.od === 'late') === !!r.overdue)
+            return channelRows(S.tab)
+                .filter((r) => S.tab !== 'release' || matchesFilter(S.cm, r.relCommit))
+                .filter((r) => S.tab !== 'release' || matchesFilter(S.st, r.pending ? 'pending' : 'approved'))
+                .filter(r => !['packed', 'ready'].includes(S.tab) || matchesFilter(S.workflow, (S.tab === 'packed' ? r.labelPrinted : r.printed) ? 'yes' : 'no'))
                 .filter((r) => !q || [r.tranid, r.soNum, r.ifNum, r.customer, r.channel].concat(r.pos || [], r.vendors || []).join(' ').toLowerCase().indexOf(q) > -1);
         }
 
@@ -513,16 +536,14 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
                 else if (rq > l.unreleased) error = l.sku + ': only ' + l.unreleased + ' open and not released.';
                 else if (rq && !s.loc) error = l.sku + ': choose a location to release to.';
                 else if (po && l.hasPo) error = l.sku + ': this line already has a PO.';
-                else if (po && !r.pending && !warn) warn = 'Approved order: Create PO only works on lines NetSuite already marked Drop Ship / Special Order.';
                 const av = lineStock(l, s.loc).available;
                 if (rq && av !== null && rq > av && !warn) warn = l.sku + ': releasing ' + rq + ' but only ' + av + ' available at this location.';
-                lines.push({ lineId: l.lineId, location: s.loc, releaseQty: rq, createPo: po });
+                lines.push({ lineId: l.lineId, location: s.loc, releaseQty: rq, releaseToPurchasing: po });
                 sumR += rq; sumD += po ? 1 : 0;
             });
-            if (!error && r.pending && (sumR || sumD) && !S.relApprove) error = 'Set the status to Pending Fulfillment to release lines or create POs.';
+            if (!error && r.pending && (sumR || sumD) && !S.relApprove) error = 'Set the status to Pending Fulfillment to release lines to warehouse or purchasing.';
             const approveOnly = r.pending && S.relApprove && !lines.length;
-            let label = sumR && sumD ? 'Release & create PO' : sumD ? 'Create PO' : sumR ? 'Release to warehouse' : 'Save';
-            if (r.pending && S.relApprove) label = 'Approve' + (sumR || sumD ? ' & ' + label.toLowerCase() : '');
+            const label = 'Release to purchasing';
             return { ok: !error && (lines.length > 0 || approveOnly), error, warn, lines, label, sumR, sumD };
         }
 
@@ -542,25 +563,32 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
             if (!VISIBLE.some((s) => s.id === S.tab)) S.tab = VISIBLE[0].id;
             $('whc-rail').innerHTML = VISIBLE.map((s) =>
                 '<button type="button" role="tab" class="whc-stage" data-s="' + s.id + '" data-act="tab" data-k="' + s.id + '" aria-selected="' + (S.tab === s.id) + '">' +
-                '<span class="t">' + s.t + '</span><span class="n">' + (b[s.id] || []).length + '</span></button>'
+                '<span class="t">' + s.t + '</span><span class="n">' + channelRows(s.id).length + '</span></button>'
             ).join('');
             renderToolbar();
             renderList();
             renderBusy();
         }
 
+        function multiFilter(key, label, options, allLabel) {
+            const selected = S[key];
+            const names = options.filter(([v]) => selected.includes(v)).map(([, name]) => name);
+            const title = selected.includes('all') ? allLabel : names.length ? names.join(', ') : 'None selected';
+            const choices = [['all', allLabel]].concat(options);
+            return '<details class="whc-filter" data-filter="' + key + '"><summary aria-label="' + esc(label) + '" title="' + esc(title) + '">' + esc(label) + ': <span>' + esc(title) + '</span></summary>' +
+                '<div class="whc-filter-menu" role="group" aria-label="' + esc(label) + '">' + choices.map(([value, name]) =>
+                    '<label><input type="checkbox" data-chg="filter" data-filter="' + key + '" value="' + esc(value) + '"' + (selected.includes(value) ? ' checked' : '') + '><span>' + esc(name) + '</span></label>').join('') + '</div></details>';
+        }
         function renderToolbar() {
             const t = S.tab;
-            const opt = (v, cur, label) => '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(label) + '</option>';
+            const channels = [...new Set([...(S.board.channels || []), ...S.ch].map(channelKey).filter(c => c !== 'all' && c !== '__blank__'))].sort();
             let h = '<input type="search" data-chg="q" placeholder="Search orders or customers" value="' + esc(S.q) + '" aria-label="Search">' +
-                '<select data-chg="ch" aria-label="Channel">' + opt('all', S.ch, 'All channels') + S.board.channels.map((c) => opt(c, S.ch, c)).join('') + '</select>';
+                multiFilter('ch', 'Channel', channels.map(c => [c, c]).concat([['__blank__', 'No sales channel']]), 'All channels');
             if (t === 'release') {
-                h += '<select data-chg="st" aria-label="Order status">' + opt('all', S.st, 'All statuses') + opt('pending', S.st, 'Pending Approval') + opt('approved', S.st, 'Approved') + '</select>' +
-                    '<select data-chg="cm" aria-label="Stock">' + opt('all', S.cm, 'Any stock') + opt('full', S.cm, 'In stock') +
-                    opt('partial', S.cm, 'Partial stock') + opt('none', S.cm, 'No stock') + '</select>';
+                h += multiFilter('st', 'Order status', [['pending', 'Pending Approval'], ['approved', 'Approved']], 'All statuses') +
+                    multiFilter('cm', 'Stock', [['full', 'In stock'], ['partial', 'Partial stock'], ['none', 'No stock']], 'Any stock');
             }
-            if (t === 'dropship') h += '<select data-chg="od" aria-label="Due">' + opt('all', S.od, 'All POs') + opt('late', S.od, 'Past receive-by date') + opt('ontime', S.od, 'Not yet due') + '</select>';
-            if (t === 'packed' || t === 'ready') h += '<select aria-label="Workflow status" data-chg="workflow">' + opt('all', S.workflow, 'All statuses') + opt('yes', S.workflow, t === 'packed' ? 'Label ready' : 'Ticket printed') + opt('no', S.workflow, t === 'packed' ? 'Needs label' : 'Needs ticket') + '</select>';
+            if (t === 'packed' || t === 'ready') h += multiFilter('workflow', 'Workflow status', [['yes', t === 'packed' ? 'Label ready' : 'Ticket printed'], ['no', t === 'packed' ? 'Needs label' : 'Needs ticket']], 'All statuses');
             h += '<span class="whc-sp"></span><button type="button" class="whc-btn" data-act="refresh">Refresh</button><span id="whc-bulk"></span>';
             $('whc-toolbar').innerHTML = h;
             renderBulk();
@@ -580,7 +608,7 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
             } else if (t === 'ready') {
                 h = '<button type="button" class="whc-btn primary" data-act="ticketsSel" data-busy="' + (sel.length ? 'on' : 'off') + '">Print tickets' + (sel.length ? ' (' + sel.length + ')' : '') + '</button>';
             } else if (t === 'packed') {
-                const n = sel.filter((k) => findRow(k).row.labelPrinted).length;
+                const n = sel.length;
                 h = '<button type="button" class="whc-btn" data-act="labelsSel" data-busy="' + (sel.length ? 'on' : 'off') + '">Print labels' + (sel.length ? ' (' + sel.length + ')' : '') + '</button> ' +
                     '<button type="button" class="whc-btn primary" data-act="shipSel" data-busy="' + (n ? 'on' : 'off') + '">Mark shipped' + (n ? ' (' + n + ')' : '') + '</button>';
             }
@@ -593,7 +621,7 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
             const hasCb = t === 'release' || t === 'ready' || t === 'packed';
             const head = {
                 release: ['Order', 'Channel', 'Date', 'Customer', 'Ship via', 'To release', 'Stock'],
-                dropship: ['Order', 'Channel', 'Customer', 'PO', 'Vendor', 'Pending', 'PO age', 'Receive by'],
+                dropship: ['Order', 'Channel', 'Customer', 'Order date', 'Released to purchasing'],
                 ready:   ['Order', 'Channel', 'Released', 'Customer', 'Ship via', 'To pick', 'Picking ticket'],
                 picked:  ['Fulfillment', 'Channel', 'Order', 'Customer', 'Ship via', 'Date', 'Lines'],
                 packed:  ['Fulfillment', 'Channel', 'Order', 'Customer', 'Ship via', 'Shipping cost', 'Date', 'Label'],
@@ -602,7 +630,7 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
             if (!list.length) {
                 $('whc-list').innerHTML = '<div class="whc-empty">' + ({
                     release: 'No open orders waiting for release.',
-                    dropship: 'No drop ship POs waiting for delivery.',
+                    dropship: 'No lines released to purchasing.',
                     ready: 'Nothing to pick. Orders appear here once a manager releases them.',
                     picked: 'No picked fulfillments waiting to be packed.',
                     packed: 'No packed fulfillments waiting for a label.',
@@ -616,10 +644,7 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
                 let c = [];
                 if (t === 'dropship') {
                     c = ['<strong>' + esc(r.tranid) + '</strong><div class="whc-sub">' + esc(r.status) + '</div>', esc(r.channel), esc(r.customer),
-                        esc(r.pos.join(', ')), esc(r.vendors.join(', ')),
-                        r.units + ' units, ' + plural(r.lines.length, 'line'),
-                        r.daysOpen + ' days<div class="whc-sub">' + esc(r.oldestPo) + '</div>',
-                        r.overdue ? '<span class="pill bad">Late ' + esc(r.receiveBy) + '</span>' : (r.receiveBy ? esc(r.receiveBy) : '\u2013')];
+                        esc(r.date), r.units + ' units, ' + plural(r.lines.length, 'line')];
                 } else if (t === 'release') {
                     c = ['<strong>' + esc(r.tranid) + '</strong><div class="whc-sub">' + (r.pending ? '<span class="pill warn">Pending Approval</span>' : esc(r.status)) + '</div>', esc(r.channel), esc(r.date), esc(r.customer), esc(r.shipVia),
                         plural(r.relLines, 'line') + ', ' + r.relUnits + ' units' + (r.releasedUnits ? '<div class="whc-sub">' + r.releasedUnits + ' already released</div>' : ''),
@@ -706,16 +731,15 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
                     '<td>' + locSel + '</td>' +
                     '<td>' + qtyFmt(st.onHand) + '</td>' +
                     '<td' + (short ? ' class="short"' : '') + '>' + qtyFmt(st.available) + '</td>' +
-                    '<td><div class="ctl"><input type="checkbox" data-chg="relChk" data-line="' + esc(l.lineId) + '"' + (s.r && !s.d ? ' checked' : '') + (s.d ? ' disabled' : '') + ' aria-label="Release ' + esc(l.sku) + '">' +
+                    '<td><div class="ctl"><input type="checkbox" data-chg="relChk" data-line="' + esc(l.lineId) + '"' + (s.r && !s.d ? ' checked' : '') + (s.d ? ' disabled' : '') + ' aria-label="Warehouse release ' + esc(l.sku) + '">' +
                         '<input type="number" min="0" step="any" max="' + l.unreleased + '" value="' + esc(s.rq) + '" data-chg="relQty" data-line="' + esc(l.lineId) + '"' + (s.r && !s.d ? '' : ' disabled') + ' aria-label="Release qty ' + esc(l.sku) + '"></div></td>' +
-                    '<td><div class="ctl"><input type="checkbox" data-chg="dsChk" data-line="' + esc(l.lineId) + '"' + (s.d ? ' checked' : '') + (l.hasPo ? ' disabled' : '') + ' aria-label="Create PO for ' + esc(l.sku) + '">' +
-                        '<span class="whc-sub">Drop ship, whole line</span></div>' +
-                        '<div class="whc-sub">' + (l.vendor ? esc(l.vendor) : 'No vendor on item') + '</div></td>' +
+                    '<td><div class="ctl"><input type="checkbox" data-chg="dsChk" data-line="' + esc(l.lineId) + '"' + (s.d ? ' checked' : '') + (l.hasPo ? ' disabled' : '') + ' aria-label="Release to purchasing for ' + esc(l.sku) + '">' +
+                        '</div></td>' +
                     '</tr>';
             }).join('');
             const otherHtml = other.map((l) =>
                 '<tr class="ds"><td class="item">' + esc(l.name) + '<div class="whc-sub">' + esc(l.sku) + '</div></td><td colspan="6">' +
-                (l.dropship ? 'PO ' + esc(l.po || '') + ' \u00b7 vendor ships'
+                (l.purchasing ? 'Released to purchasing' : l.dropship ? 'PO ' + esc(l.po || '') + ' \u00b7 vendor ships'
                     : (l.remaining ? 'Fully released (' + l.released + ')' : 'Closed')) + '</td></tr>').join('');
 
             const info = kv([['Customer', esc(r.customer)], ['Channel', esc(r.channel)], ['Ship via', esc(r.shipVia)], ['Order date', esc(r.date)],
@@ -725,19 +749,19 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
                   '<label>Status <select data-chg="relApprove" aria-label="Order status">' +
                   '<option value="A"' + (S.relApprove ? '' : ' selected') + '>Pending Approval</option>' +
                   '<option value="B"' + (S.relApprove ? ' selected' : '') + '>Pending Fulfillment</option></select></label>' +
-                  '<span>Approving saves the lines; NetSuite creates and links the PO for lines marked Create PO.</span></div>'
+                  '<span>Purchasing selections check the line’s Release to purchasing field; no PO is created by this action.</span></div>'
                 : '';
-            const banner = (r.blocked ? '<div class="whc-banner bad">' + esc(r.blocked) + '. Release is blocked; PO creation is still allowed unless the order is on hold.</div>' : '') +
+            const banner = (r.blocked ? '<div class="whc-banner bad">' + esc(r.blocked) + '. Warehouse release is blocked; purchasing release is allowed unless the order is on hold.</div>' : '') +
                 (!r.relUnits ? '<div class="whc-banner ok">Nothing left to release on this order.</div>'
-                : r.relCommit === 'none' ? '<div class="whc-banner warn">No available stock at the selected locations. Create a PO or release what you have.</div>'
+                : r.relCommit === 'none' ? '<div class="whc-banner warn">No available stock at the selected locations. Release the line to purchasing or choose another location.</div>'
                 : r.relCommit === 'partial' ? '<div class="whc-banner warn">Partial stock: ' + plural(r.relUnits - r.relReady, 'unit') + ' not available.</div>'
                 : '<div class="whc-banner ok">All open qty is available.</div>');
 
             return {
                 body: statusCtl + banner + info +
-                    '<h3>Lines <small>Choose the warehouse, release qty for picking, or create a drop ship PO</small></h3>' +
+                    '<h3>Lines <small>Choose warehouse quantity or release the line to purchasing</small></h3>' +
                     '<div class="whc-tw"><table class="whc-t whc-lines whc-rel"><thead><tr><th>Item</th><th>Open</th><th>Location</th><th>On hand</th><th>Available</th>' +
-                    '<th class="grp">Release to warehouse</th><th class="grp">Create PO</th></tr></thead><tbody>' + rowsHtml + otherHtml + '</tbody></table></div>' +
+                    '<th class="grp">Release to warehouse</th><th class="grp">Release to purchasing</th></tr></thead><tbody>' + rowsHtml + otherHtml + '</tbody></table></div>' +
                     '<div id="whc-relerr" class="whc-banner ' + (v.error ? 'bad' : 'warn') + '" role="alert">' + esc(v.error || v.warn || '') + '</div>',
                 foot: '<button type="button" class="whc-btn" data-act="relAll">Release all available</button>' +
                     '<button type="button" class="whc-btn primary" data-act="applyRelease" data-k="' + r.id + '" data-busy="' + (v.ok ? 'on' : 'off') + '">' + v.label + '</button>'
@@ -758,12 +782,9 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
                     ['Ship to', esc(r.shipTo).replace(/\r?\n/g, '<br>')]]);
 
                 if (st === 'dropship') {
-                    body = info + '<h3>Lines waiting on the vendor</h3><div class="whc-tw"><table class="whc-t whc-lines"><thead><tr>' +
-                        '<th>Item</th><th>PO</th><th>Vendor</th><th>PO status</th><th>Ordered</th><th>Delivered</th><th>Pending</th><th>Receive by</th></tr></thead><tbody>' +
-                        r.lines.map((l) => '<tr><td>' + esc(l.name) + '<div class="whc-sub">' + esc(l.sku) + '</div></td>' +
-                            '<td><a href="' + CFG.poUrl + l.poId + '" target="_blank" rel="noopener">' + esc(l.poNum) + '</a><div class="whc-sub">' + esc(l.poDate) + ' \u00b7 ' + l.daysOpen + ' days</div></td>' +
-                            '<td>' + esc(l.vendor) + '</td><td>' + esc(l.poStatus) + '</td><td>' + l.qty + '</td><td>' + l.delivered + '</td><td><strong>' + l.pending + '</strong></td>' +
-                            '<td>' + (l.overdue ? '<span class="pill bad">Late ' + esc(l.poDue) + '</span>' : esc(l.poDue || '\u2013')) + '</td></tr>').join('') +
+                    body = info + '<h3>Lines released to purchasing</h3><div class="whc-tw"><table class="whc-t whc-lines"><thead><tr>' +
+                        '<th>Item</th><th>Ordered</th><th>Delivered</th><th>Open quantity</th></tr></thead><tbody>' +
+                        r.lines.map(l => '<tr><td>' + esc(l.name) + '<div class="whc-sub">' + esc(l.sku) + '</div></td><td>' + l.qty + '</td><td>' + l.delivered + '</td><td>' + l.pending + '</td></tr>').join('') +
                         '</tbody></table></div>';
                     foot = '';
                 } else if (st === 'release') {
@@ -813,11 +834,13 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
                         body = info + lines + '<h3>Packages</h3>' + boxList(S.pkgs, true) + '<h3>' + (S.editBox < 0 ? 'New box' : 'Edit box ' + (1 + S.editBox)) + '</h3><div class="whc-dims">' + fields.map(k => '<label>' + ({ weight: 'Weight (lb)', length: 'Length (in)', width: 'Width (in)', height: 'Height (in)', descr: 'Description' })[k] + '<input data-chg="box" data-f="' + k + '" type="' + (k === 'descr' ? 'text' : 'number') + '" step="any" min="0" value="' + esc(axes.includes(k) ? (S.box.dimensions || {})[k] : S.box[k]) + '"></label>').join('') + '</div><p><button type="button" class="whc-btn" data-act="addPkg">Add/Edit</button> <button type="button" class="whc-btn link" data-act="clearPkg">Clear</button></p>';
                         foot = slip + '<button type="button" class="whc-btn primary" data-act="markPacked" data-k="' + r.ifId + '" data-busy="' + (ok ? 'on' : 'off') + '">Mark packed</button>';
                     } else if (st === 'packed') {
-                        body = (!d.tracking.some((n) => String(n).trim()) ? '<div class="whc-banner warn">Add a tracking number on the fulfillment before shipping.</div>' : '') + (d.labelPrinted ? '<div class="whc-banner ok">Label ready. Confirm shipment when dispatched.</div>'
-                            : '<div class="whc-banner warn">Print a label to continue.</div>') + info + lines +
+                        const labelRequired = d.requiresShippingLabel !== false;
+                        const canShip = !labelRequired || (d.labelPrinted && d.tracking.some(n => String(n).trim()));
+                        body = (labelRequired && !d.tracking.some(n => String(n).trim()) ? '<div class="whc-banner warn">Add a tracking number on the fulfillment before shipping.</div>' : '') +
+                            (!labelRequired ? '<div class="whc-banner ok">No carrier label required. Confirm shipment when dispatched.</div>' : d.labelPrinted ? '<div class="whc-banner ok">Label ready. Confirm shipment when dispatched.</div>' : '<div class="whc-banner warn">Print a label to continue.</div>') + info + lines +
                             '<h3>Packages</h3>' + boxList(d.packages, false);
-                        foot = slip + '<button type="button" class="whc-btn" data-act="shippingCost" data-k="' + r.ifId + '" data-busy="on">Calculate shipping cost</button>' + '<button type="button" class="whc-btn' + (d.labelPrinted ? '' : ' primary') + '" data-act="labelOne" data-k="' + r.ifId + '" data-busy="on">' + (d.labelPrinted ? 'Reprint label' : 'Print label') + '</button>' +
-                            '<button type="button" class="whc-btn' + (d.labelPrinted ? ' primary' : '') + '" data-act="shipOne" data-k="' + r.ifId + '" data-busy="' + (d.labelPrinted && d.tracking.some((n) => String(n).trim()) ? 'on' : 'off') + '">Mark shipped</button>';
+                        foot = slip + (labelRequired ? '<button type="button" class="whc-btn" data-act="shippingCost" data-k="' + r.ifId + '" data-busy="on">Calculate shipping cost</button>' + '<button type="button" class="whc-btn" data-act="labelOne" data-k="' + r.ifId + '" data-busy="on">' + (d.labelPrinted ? 'Reprint label' : 'Print label') + '</button>' : '') +
+                            '<button type="button" class="whc-btn primary" data-act="shipOne" data-k="' + r.ifId + '" data-busy="' + (canShip ? 'on' : 'off') + '">Mark shipped</button>';
                     } else {
                         body = '<div class="whc-banner ok">Shipped.</div>' + info + lines;
                         foot = slip;
@@ -1083,7 +1106,7 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
         const ACT = {
             noop() {},
             refresh() { load(); },
-            tab(el) { S.tab = el.dataset.k; S.workflow = 'all'; S.sel.clear(); render(); },
+            tab(el) { S.tab = el.dataset.k; S.workflow = ['all']; S.sel.clear(); render(); },
             open(el, e) { if (e.target.closest('a')) return; openDrawer(el.dataset.k); },
             close() { closeDrawer(); },
             releaseSel() {
@@ -1111,7 +1134,7 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
                     const parts = [];
                     if (r.approved) parts.push('Approved');
                     if (r.released) parts.push('Released ' + r.released + ' units');
-                    if (r.pos && r.pos.length) parts.push('PO ' + r.pos.join(', '));
+                    if (r.purchasingLines && r.purchasingLines.length) parts.push(plural(r.purchasingLines.length, 'line') + ' released to purchasing');
                     return (r.tranid ? r.tranid + ': ' : '') + (parts.join(', ') || 'Saved');
                 });
             },
@@ -1141,7 +1164,7 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
             labelsSel() { printLabels(selected()); },
             labelOne(el) { printLabels([el.dataset.k]); },
             shipSel() {
-                const ids = selected().filter((k) => findRow(k).row.labelPrinted);
+                const ids = selected();
                 act('ship', { ifIds: ids }, (r) => 'Marked shipped: ' + r.shipped.length + (r.skipped.length ? ', skipped ' + r.skipped.length : ''));
                 S.sel.clear();
             },
@@ -1149,6 +1172,7 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
         };
 
         root.addEventListener('click', (e) => {
+            root.querySelectorAll('details.whc-filter[open]').forEach(menu => { if (!menu.contains(e.target)) menu.open = false; });
             if (e.target.matches('input[type="checkbox"]')) return;
             if (e.target.id === 'whc-overlay') { if (!S.busy) closeDrawer(); return; }
             const el = e.target.closest('[data-act]');
@@ -1162,11 +1186,22 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
             if (!k) return;
             if (k === 'sel') { if (el.checked) S.sel.add(el.dataset.k); else S.sel.delete(el.dataset.k); renderList(); renderBulk(); }
             else if (k === 'selAll') { rows().forEach((r) => { if (el.checked) S.sel.add(keyOf(r)); else S.sel.delete(keyOf(r)); }); renderList(); renderBulk(); }
-            else if (k === 'workflow') { S.workflow = el.value; renderList(); renderBulk(); }
-            else if (k === 'ch') { S.ch = el.value; renderList(); renderBulk(); }
-            else if (k === 'cm') { S.cm = el.value; renderList(); renderBulk(); }
-            else if (k === 'st') { S.st = el.value; renderList(); renderBulk(); }
-            else if (k === 'od') { S.od = el.value; renderList(); renderBulk(); }
+            else if (k === 'filter') {
+                const key = el.dataset.filter, value = el.value;
+                if (!['ch', 'st', 'cm', 'od', 'workflow'].includes(key)) return;
+                if (value === 'all') S[key] = el.checked ? ['all'] : [];
+                else {
+                    S[key] = S[key].filter(v => v !== 'all' && v !== value);
+                    if (el.checked) S[key].push(value);
+                }
+                S.sel.clear(); render();
+                const menu = root.querySelector('details[data-filter="' + key + '"]');
+                if (menu) {
+                    menu.open = true;
+                    const input = [...menu.querySelectorAll('input')].find(i => i.value === value);
+                    if (input) input.focus();
+                }
+            }
             else if (k === 'relApprove') { S.relApprove = el.value === 'B'; renderDrawer(); }
             else if (k === 'relLoc') { const s = S.rel[el.dataset.line]; if (!s) return; s.loc = el.value; renderDrawer(); }
             else if (k === 'relChk' || k === 'dsChk') {
@@ -1198,6 +1233,7 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
 
         // NetSuite forms submit on Enter inside inputs; keep the console self-contained
         root.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') root.querySelectorAll('details.whc-filter[open]').forEach(menu => { menu.open = false; menu.querySelector('summary').focus(); });
             if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault();
         });
 
