@@ -231,7 +231,7 @@ define(['N/ui/serverWidget', 'N/runtime', 'N/url', 'N/log', './wh_fulfillment_li
         const CFG = JSON.parse(document.getElementById('whc-config').textContent);
         const STAGES = [
             { id: 'release', t: 'Pending Release',       s: 'Approve, choose warehouse, release or PO' },
-            { id: 'dropship', t: 'Release to Purchasing Orders',    s: 'Lines released to purchasing' },
+            { id: 'dropship', t: 'Released to Purchasing',    s: 'Lines released to purchasing' },
             { id: 'ready',   t: 'Ready to Pick', s: 'Released, not yet picked' },
             { id: 'picked',  t: 'Picked',        s: 'Fulfillment status Picked' },
             { id: 'packed',  t: 'Packed',        s: 'Boxed and weighed, needs label' },
